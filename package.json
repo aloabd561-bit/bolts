@@ -1,0 +1,14 @@
+{
+  "name": "bolts-robot-brawl",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "node build.mjs"
+  },
+  "dependencies": {
+    "@netlify/blobs": "^11.1.13"
+  },
+  "devDependencies": {
+    "@netlify/functions": "^7.0.0"
+  }
+}
