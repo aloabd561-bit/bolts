@@ -265,7 +265,7 @@
   }
 
   // ---------- game server: public rooms + friends (Netlify functions, only on the website) ----------
-  const API = /^https?:$/.test(location.protocol) ? BR.SERVER + '/api' : null;
+  const API = BR.SERVER !== null && /^https?:$/.test(location.protocol) ? BR.SERVER + '/api' : null;
   const S = () => (BR.save && BR.save.settings) || {};
   const saveS = () => { try { BR.writeSave(BR.save); } catch (e) { /* storage off */ } };
   const api = async (p, opt) => { const r = await fetch(API + p, opt); if (!r.ok) throw new Error('http ' + r.status); return r.json(); };

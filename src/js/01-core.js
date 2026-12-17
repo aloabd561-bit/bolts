@@ -2,8 +2,10 @@
 // ---------- core.js ----------
 // ===== core: namespace, math, save =====
 (function (BR) {
-  // The game server runs on Netlify. On GitHub Pages the page calls it by its full address.
-  BR.SERVER = typeof location !== 'undefined' && /\.github\.io$/i.test(location.hostname || '') ? 'https://bolts-robot-brawl.netlify.app' : '';
+  // Address of the game server (accounts, cloud saves, public rooms). '' = same site, null = no server.
+  // GitHub Pages has no server of its own. Once a server that accepts this site is live, put its address in GITHUB_SERVER.
+  const GITHUB_SERVER = null;
+  BR.SERVER = typeof location !== 'undefined' && /\.github\.io$/i.test(location.hostname || '') ? GITHUB_SERVER : '';
   BR.W = 1280;
   BR.H = 720;
   BR.COLORS = { bg: '#0b0f1a', cyan: '#22e5ff', amber: '#ff8a1f', gold: '#f5c542', danger: '#ff3b5c', violet: '#a46bff', lime: '#7dff5a' };

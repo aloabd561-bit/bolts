@@ -59,7 +59,7 @@
 
   // ---------- player account: username + password, progress kept on the game server ----------
   const ACC_KEY = 'baraghi.account.v1';
-  const ACC_API = /^https?:$/.test(location.protocol) ? BR.SERVER + '/api/account/' : null;
+  const ACC_API = BR.SERVER !== null && /^https?:$/.test(location.protocol) ? BR.SERVER + '/api/account/' : null;
   const USER_RE = /^[A-Za-z0-9_ء-ي٠-٩]{3,16}$/;
   let acct = null;
   try { const a = JSON.parse(localStorage.getItem(ACC_KEY) || 'null'); if (a && a.user && /^[a-f0-9]{64}$/.test(a.token)) acct = a; } catch (e) { /* storage off */ }
@@ -117,7 +117,7 @@
     const say = (t, bad) => { msg.textContent = t; msg.classList.toggle('bad', !!bad); };
     if (!ACC_API) {
       p.appendChild(h('h1', '', L('الحساب', 'Account')));
-      p.appendChild(h('div', 'acc-p', L('الحسابات تشتغل في نسخة اللعبة اللي على الموقع.', 'Accounts work in the website version of the game.')));
+      p.appendChild(h('div', 'acc-p', BR.SERVER === null ? L('تسجيل الدخول موقّف مؤقتاً في هذا الموقع. تقدمك وفلوسك ينحفظون على هذا الجهاز.', 'Login is off on this site for now. Your progress and coins are saved on this device.') : L('الحسابات تشتغل في نسخة اللعبة اللي على الموقع.', 'Accounts work in the website version of the game.')));
     } else if (acct) {
       p.appendChild(h('h1', '', L('حسابك', 'Your account')));
       const who = h('div', 'acc-who'); who.textContent = '👤 ' + acct.user; p.appendChild(who);
@@ -678,7 +678,7 @@
           UI.toast(BR.t('Progress loaded')); setTimeout(() => location.reload(), 900);
         });
         ld.style.display = 'none'; row.appendChild(ld); wrap.appendChild(row);
-        if (/^https?:$/.test(location.protocol)) {
+        if (BR.SERVER !== null && /^https?:$/.test(location.protocol)) {
           const cw = h('div', 'cloud');
           cw.appendChild(h('div', 'kind', 'Cloud save: keep your progress on the game server. Type the same cloud key on another device to get it there.'));
           if (!S.cloudKey) { const A = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnpqrstuvwxyz23456789'; const b = new Uint32Array(24); crypto.getRandomValues(b); S.cloudKey = Array.from(b, (v) => A[v % A.length]).join(''); commit(); }
