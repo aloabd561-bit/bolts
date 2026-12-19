@@ -64,6 +64,31 @@
   let acct = null;
   try { const a = JSON.parse(localStorage.getItem(ACC_KEY) || 'null'); if (a && a.user && /^[a-f0-9]{64}$/.test(a.token)) acct = a; } catch (e) { /* storage off */ }
   const setAcct = (a) => { acct = a; try { if (a) localStorage.setItem(ACC_KEY, JSON.stringify(a)); else localStorage.removeItem(ACC_KEY); } catch (e) { /* storage off */ } };
+  // The password never leaves this device: the server gets a key made from it with scrypt (N 16384, r 8, p 1, 64 bytes).
+  // These numbers must stay as they are, or nobody can log in to an account made before the change.
+  BR.passwordKey = async (pass, saltHex) => {
+    const N = 16384, R = 32 * 8; // R = 32-bit words in one block
+    const pk = await crypto.subtle.importKey('raw', new TextEncoder().encode(pass), 'PBKDF2', false, ['deriveBits']);
+    const stretch = (salt, bytes) => crypto.subtle.deriveBits({ name: 'PBKDF2', hash: 'SHA-256', salt, iterations: 1 }, pk, bytes * 8);
+    let X = new Uint32Array(await stretch(new TextEncoder().encode(saltHex), R * 4)), Y = new Uint32Array(R);
+    const V = new Uint32Array(N * R), s = new Uint32Array(16), x = new Uint32Array(16);
+    const q = (a, b, c, d) => { let t = x[a] + x[d]; x[b] ^= (t << 7) | (t >>> 25); t = x[b] + x[a]; x[c] ^= (t << 9) | (t >>> 23); t = x[c] + x[b]; x[d] ^= (t << 13) | (t >>> 19); t = x[d] + x[c]; x[a] ^= (t << 18) | (t >>> 14); };
+    const mix = () => {
+      s.set(X.subarray(R - 16));
+      for (let i = 0; i < R / 16; i++) {
+        for (let j = 0; j < 16; j++) s[j] ^= X[i * 16 + j];
+        x.set(s);
+        for (let n = 0; n < 4; n++) { q(0, 4, 8, 12); q(5, 9, 13, 1); q(10, 14, 2, 6); q(15, 3, 7, 11); q(0, 1, 2, 3); q(5, 6, 7, 4); q(10, 11, 8, 9); q(15, 12, 13, 14); }
+        for (let j = 0; j < 16; j++) s[j] += x[j];
+        Y.set(s, ((i >> 1) + (i & 1) * (R / 32)) * 16);
+      }
+      const t = X; X = Y; Y = t;
+    };
+    for (let i = 0; i < N; i++) { V.set(X, i * R); mix(); }
+    for (let i = 0; i < N; i++) { const o = (X[R - 16] & (N - 1)) * R; for (let j = 0; j < R; j++) X[j] ^= V[o + j]; mix(); }
+    return Array.from(new Uint8Array(await stretch(X, 64)), (b) => b.toString(16).padStart(2, '0')).join('');
+  };
+  const accPost = (path, data) => fetch(ACC_API + path, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(data) });
   const accFetch = (path, opt) => fetch(ACC_API + path, Object.assign({}, opt, { headers: Object.assign({ 'content-type': 'application/json' }, acct ? { authorization: 'Bearer ' + acct.token } : {}, (opt && opt.headers) || {}) }));
   const rawWrite = BR.writeSave;
   let syncT = null, dirty = false;
@@ -152,10 +177,13 @@
       async function doLogin() {
         const c = check(); if (!c || busy) return; busy = true; say(L('جاري الدخول…', 'Logging in…'));
         try {
-          const r = await fetch(ACC_API + 'login', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(c) });
-          const j = await r.json().catch(() => ({}));
-          if (r.status === 429) say(L('محاولات كثيرة غلط، جرب بعد ربع ساعة', 'Too many wrong tries, wait 15 minutes'), true);
-          else if (!r.ok) say(L('اسم المستخدم أو كلمة المرور غلط', 'Wrong username or password'), true);
+          let r = await accPost('salt', { user: c.user });
+          let j = await r.json().catch(() => ({}));
+          if (r.ok) { r = await accPost('login', { user: c.user, key: await BR.passwordKey(c.pass, j.salt) }); j = await r.json().catch(() => ({})); }
+          if (j.error === 'slow down') say(L('طلبات كثيرة، انتظر دقيقة وجرب', 'Too many requests, wait a minute and try again'), true);
+          else if (r.status === 429) say(L('محاولات كثيرة غلط، جرب بعد ربع ساعة', 'Too many wrong tries, wait 15 minutes'), true);
+          else if (r.status === 401) say(L('اسم المستخدم أو كلمة المرور غلط', 'Wrong username or password'), true);
+          else if (!r.ok) say(L('السيرفر فيه مشكلة، جرب بعد شوي', 'The server has a problem, try again soon'), true);
           else {
             setAcct({ user: j.user, token: j.token });
             if (j.save && Array.isArray(j.save.owned)) { say(L('هلا ' + j.user + '! جاري تحميل تقدمك…', 'Hi ' + j.user + '! Loading your progress…')); loadAccountSave(j.save); return; }
@@ -169,9 +197,11 @@
         const c = check(); if (!c || busy) return; busy = true; say(L('جاري إنشاء الحساب…', 'Creating your account…'));
         try {
           save.settings.nick = c.user; save._t = Date.now(); rawWrite(save);
-          const r = await fetch(ACC_API + 'register', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(Object.assign({ save }, c)) });
+          const salt = Array.from(crypto.getRandomValues(new Uint8Array(16)), (b) => b.toString(16).padStart(2, '0')).join('');
+          const r = await accPost('register', { user: c.user, salt, key: await BR.passwordKey(c.pass, salt), save });
           const j = await r.json().catch(() => ({}));
-          if (r.status === 409) say(L('اسم المستخدم هذا مأخوذ، اختر اسم ثاني', 'That username is taken, pick another'), true);
+          if (j.error === 'slow down') say(L('طلبات كثيرة، انتظر دقيقة وجرب', 'Too many requests, wait a minute and try again'), true);
+          else if (r.status === 409) say(L('اسم المستخدم هذا مأخوذ، اختر اسم ثاني', 'That username is taken, pick another'), true);
           else if (!r.ok) say(L('ما قدرت أسوي الحساب، جرب مرة ثانية', 'Could not create the account, try again'), true);
           else { setAcct({ user: j.user, token: j.token }); say(L('تم! حسابك ' + j.user + ' جاهز ✓', 'Done! Your account ' + j.user + ' is ready ✓')); setTimeout(closeP, 1100); }
         } catch (e) { say(L('ما قدرت أوصل للسيرفر، تأكد من النت', 'Could not reach the server, check your internet'), true); }
