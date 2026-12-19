@@ -4,7 +4,7 @@
 (function (BR) {
   // Address of the game server (accounts, cloud saves, public rooms), the code is in server/. null = no server.
   // It only answers the sites listed in ALLOWED_ORIGINS (server/wrangler.jsonc), so other copies play without it.
-  const SERVER = null;
+  const SERVER = 'https://bolts-server.aloabd561.workers.dev';
   BR.SERVER = typeof location !== 'undefined' && /(^|\.)(github\.io|netlify\.app)$/i.test(location.hostname || '') ? SERVER : null;
   BR.W = 1280;
   BR.H = 720;
