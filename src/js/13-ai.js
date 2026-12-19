@@ -29,6 +29,10 @@
     tactician: { keep: 1.0, shove: 1.0, hop: 0.03, hesit: 0.035, grudge: 0.45, weakest: true },
   };
   BR.BOT_PERSONAS = Object.keys(PERSONA);
+  // how far a running double jump really carries at each height (measured from the robot physics: feet rise
+  // vs distance covered while still above it). Above ~205 px nothing reaches. Bots plan with a margin.
+  const REACH = [[0, 500], [40, 478], [80, 452], [120, 422], [160, 380], [180, 354], [200, 268], [206, 0]];
+  BR.jumpReach = (rise) => { if (rise <= 0) return 640; for (let i = 1; i < REACH.length; i++) { const [r1, g1] = REACH[i], [r0, g0] = REACH[i - 1]; if (rise <= r1) return g0 + (g1 - g0) * (rise - r0) / (r1 - r0); } return 0; };
   const RANGE = { melee: 40, pistol: 320, auto: 360, shotgun: 150, precision: 620, explosive: 400, energy: 300, weird: 240 };
 
   class Bot {
@@ -275,10 +279,11 @@
       const custom = world.botGoal ? world.botGoal(r, this) : null;
       const w = r.weapon;
       if (custom) { goal = custom; flee = !!custom.flee; keep = custom.keep || 0; }
-      else if ((!w || w.ammo <= 0) && world.crates.length) {
+      else if ((!w || w.ammo <= 0) && world.crates.some((cr) => !((this.skipCr && this.skipCr.get(cr)) > world.time))) {
         let best = null, bd = 1e9;
-        for (const cr of world.crates) { const d = (Math.abs(cr.x - c.x) + Math.abs(cr.y - c.y) * 0.6) - BR.weaponValue(cr.id) * 0.8 - (cr.gold ? 150 : 0); if (d < bd) { bd = d; best = cr; } }
-        goal = { x: best.x, y: best.y };
+        const sk = this.skipCr || (this.skipCr = new Map());
+        for (const cr of world.crates) { if ((sk.get(cr) || 0) > world.time) continue; const d = (Math.abs(cr.x - c.x) + Math.abs(cr.y - c.y) * 0.6) - BR.weaponValue(cr.id) * 0.8 - (cr.gold ? 150 : 0); if (d < bd) { bd = d; best = cr; } }
+        goal = { x: best.x, y: best.y, crate: best };
       } else if (w && world.crates.length && BR.weaponValue(w.def.id) < 90 && world.crates.some((cr) => cr.landed && BR.weaponValue(cr.id) > BR.weaponValue(w.def.id) * 2.2 && Math.abs(cr.x - c.x) + Math.abs(cr.y - c.y) < 380)) {
         // holding junk and something much better landed close by: grab it
         const cr = world.crates.find((q) => q.landed && BR.weaponValue(q.id) > BR.weaponValue(w.def.id) * 2.2 && Math.abs(q.x - c.x) + Math.abs(q.y - c.y) < 380);
@@ -342,13 +347,20 @@
       }
 
       // navigation: pick next rect toward goal
-      const myRect = r.groundRect || this.rectUnder(world, c.x, c.y);
+      // mid-jump, plan from the platform we jumped off (what happens to be under us halfway through a leap
+      // flips the route and made bots turn back in the air) until we drop below it
+      if (r.groundRect) { this.lastGround = r.groundRect; this.lastGroundT = world.time; }
+      const LG = this.lastGround, airFrom = !r.grounded && LG && !LG.off && c.y < LG.y + 40 && world.time - (this.lastGroundT || 0) < 1.4 ? LG : null;
+      const myRect = r.groundRect || airFrom || this.rectUnder(world, c.x, c.y);
       const goalRect = this.rectUnder(world, goal.x, goal.y - 30);
       let tx = goal.x;
       let wantJump = false, hold = false;
       this.routeNext = null;
       if (myRect && goalRect && myRect !== goalRect && !flee) {
-        const next = this.route(world, myRect, goalRect) || goalRect;
+        const rt = this.route(world, myRect, goalRect);
+        // no way up there from here: forget that crate for a while instead of jumping at it forever
+        if (!rt && goal.crate && goalRect.y < myRect.y - 30) (this.skipCr || (this.skipCr = new Map())).set(goal.crate, world.time + 5);
+        const next = rt || goalRect;
         if (next !== myRect) {
           const nx = BR.clamp(c.x, next.x + 20, next.x + next.w - 20);
           tx = nx; this.routeNext = next; this.routeNx = nx;
@@ -428,9 +440,9 @@
       const reach = (A, B) => {
         const gap = Math.max(0, Math.max(A.x, B.x) - Math.min(A.x + A.w, B.x + B.w));
         const rise = A.y - B.y;
-        if (rise > 0) return rise <= 250 && gap <= 240;
-        if (rise < 0) return gap <= 320;
-        return gap <= 280;
+        if (rise > 0) return rise <= 196 && gap <= BR.jumpReach(rise) * 0.62;
+        if (rise < 0) return gap <= 380;
+        return gap <= 300;
       };
       const prev = new Map([[from, null]]);
       const q = [from];
