@@ -2,10 +2,10 @@
 // ---------- core.js ----------
 // ===== core: namespace, math, save =====
 (function (BR) {
-  // Address of the game server (accounts, cloud saves, public rooms). '' = same site, null = no server.
-  // GitHub Pages has no server of its own. Once a server that accepts this site is live, put its address in GITHUB_SERVER.
-  const GITHUB_SERVER = null;
-  BR.SERVER = typeof location !== 'undefined' && /\.github\.io$/i.test(location.hostname || '') ? GITHUB_SERVER : '';
+  // Address of the game server (accounts, cloud saves, public rooms), the code is in server/. null = no server.
+  // It only answers the sites listed in ALLOWED_ORIGINS (server/wrangler.jsonc), so other copies play without it.
+  const SERVER = 'https://bolts-server.aloabd561.workers.dev';
+  BR.SERVER = typeof location !== 'undefined' && /(^|\.)(github\.io|netlify\.app)$/i.test(location.hostname || '') ? SERVER : null;
   BR.W = 1280;
   BR.H = 720;
   BR.COLORS = { bg: '#0b0f1a', cyan: '#22e5ff', amber: '#ff8a1f', gold: '#f5c542', danger: '#ff3b5c', violet: '#a46bff', lime: '#7dff5a' };
